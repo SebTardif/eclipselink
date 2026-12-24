@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Calendar;
@@ -143,11 +144,11 @@ public class DailyCacheInvalidationPolicyTimeTest {
     }
 
     private static void assertFields(DailyCacheInvalidationPolicy policy, int hour, int minute, int second, int millisecond) {
-        Calendar calendar = policy.getExpiryTime();
-        assertEquals(hour, calendar.get(Calendar.HOUR_OF_DAY));
-        assertEquals(minute, calendar.get(Calendar.MINUTE));
-        assertEquals(second, calendar.get(Calendar.SECOND));
-        assertEquals(millisecond, calendar.get(Calendar.MILLISECOND));
+        LocalTime time = policy.getExpiryTimeOfDay();
+        assertEquals(hour, time.getHour());
+        assertEquals(minute, time.getMinute());
+        assertEquals(second, time.getSecond());
+        assertEquals(millisecond, time.getNano() / 1_000_000);
     }
 
     private static void installExpiry(DailyCacheInvalidationPolicy policy, DailyCacheInvalidationPolicy.Expiry snapshot)

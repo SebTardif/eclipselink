@@ -330,21 +330,11 @@ public class DailyCacheInvalidationPolicyTest {
     }
 
     private static void assertFields(DailyCacheInvalidationPolicy policy, int hour, int minute, int second, int millisecond) {
-        int[] fields = timeFields(policy);
-        assertEquals(hour, fields[0]);
-        assertEquals(minute, fields[1]);
-        assertEquals(second, fields[2]);
-        assertEquals(millisecond, fields[3]);
-    }
-
-    private static int[] timeFields(DailyCacheInvalidationPolicy policy) {
-        Calendar calendar = policy.getExpiryTime();
-        return new int[] {
-            calendar.get(Calendar.HOUR_OF_DAY),
-            calendar.get(Calendar.MINUTE),
-            calendar.get(Calendar.SECOND),
-            calendar.get(Calendar.MILLISECOND)
-        };
+        LocalTime time = policy.getExpiryTimeOfDay();
+        assertEquals(hour, time.getHour());
+        assertEquals(minute, time.getMinute());
+        assertEquals(second, time.getSecond());
+        assertEquals(millisecond, time.getNano() / 1_000_000);
     }
 
     private static Object newExpiry(int hour, int minute, int second, int millisecond, ZoneId zone,

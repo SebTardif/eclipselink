@@ -15,6 +15,7 @@ package org.eclipse.persistence.descriptors.invalidation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
@@ -141,6 +142,22 @@ public class DailyCacheInvalidationPolicyTimeTest {
 
         policy.incrementExpiry();
         assertFields(policy, 16, 0, 0, 0);
+    }
+
+    @Test
+    public void timeOfDayDoesNotCatchUp() throws Exception {
+        DailyCacheInvalidationPolicy policy = new DailyCacheInvalidationPolicy(10, 0, 0, 0);
+        long staleNext = System.currentTimeMillis() - 86_400_000L;
+        DailyCacheInvalidationPolicy.Expiry stale = new DailyCacheInvalidationPolicy.Expiry(
+                10, 0, 0, 0, ZoneId.systemDefault(), staleNext - 86_400_000L, staleNext);
+        installExpiry(policy, stale);
+        assertTrue(publishedExpiry(policy).nextMillis < System.currentTimeMillis());
+
+        assertEquals(LocalTime.of(10, 0), policy.getExpiryTimeOfDay());
+        assertSame(stale, publishedExpiry(policy));
+        assertEquals(staleNext, publishedExpiry(policy).nextMillis);
+        assertEquals(LocalTime.of(10, 0), policy.getExpiryTimeOfDay());
+        assertSame(stale, publishedExpiry(policy));
     }
 
     private static void assertFields(DailyCacheInvalidationPolicy policy, int hour, int minute, int second, int millisecond) {

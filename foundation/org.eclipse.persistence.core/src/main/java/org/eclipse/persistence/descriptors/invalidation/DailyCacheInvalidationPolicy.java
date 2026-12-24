@@ -105,16 +105,15 @@ public class DailyCacheInvalidationPolicy extends CacheInvalidationPolicy {
     /**
      * INTERNAL:
      * Return a new calendar whose hour, minute, second and millisecond are the
-     * stored time of day. Used for deployment XML and project source generation.
+     * stored time of day. Sessions XML still marshals this calendar.
+     * Project source generation uses {@link #getExpiryTimeOfDay()}.
      * This is not the cache expiry instant when that instant was adjusted across
      * a daylight-saving gap.
      * {@link #getExpiryTimeInMillis(CacheKey)} is the cache expiry.
      *
      * @deprecated Since 6.0, for removal no earlier than 7.0.
      *             Use {@link #getExpiryTimeOfDay()} for the stored time of day.
-     *             Sessions XML still marshals this calendar. The written
-     *             {@code xsd:dateTime} has no offset. Do not replace this method
-     *             with an {@code OffsetDateTime}.
+     *             Sessions XML still marshals this calendar.
      */
     @Deprecated(forRemoval = true, since = "6.0")
     public Calendar getExpiryTime() {
@@ -225,8 +224,9 @@ public class DailyCacheInvalidationPolicy extends CacheInvalidationPolicy {
 
     /**
      * INTERNAL:
-     * Set the expiry time from deployment XML. Only hour, minute, second, and
-     * millisecond are kept. The date and the calendar zone are ignored.
+     * Keep hour, minute, second, and millisecond from the calendar.
+     * The date and the calendar zone are ignored. Sessions XML does not call
+     * this method. It calls {@link #setExpiryTimeOfDay(LocalTime)}.
      *
      * @deprecated Since 6.0, for removal no earlier than 7.0.
      *             Use {@link #setExpiryTimeOfDay(LocalTime)}. The same four
@@ -299,7 +299,7 @@ public class DailyCacheInvalidationPolicy extends CacheInvalidationPolicy {
     /**
      * A new calendar whose time fields are the stored time of day, on a local date where that time exists.
      * Not {@code setTimeInMillis} of the cache expiry: a gap-adjusted instant would report a different hour
-     * and project generation would persist that hour.
+     * and sessions XML marshal would persist that hour.
      */
     static Calendar calendarForExport(Expiry snapshot) {
         LocalTime storedTime = LocalTime.of(snapshot.hour, snapshot.minute, snapshot.second, snapshot.millisecond * 1_000_000);

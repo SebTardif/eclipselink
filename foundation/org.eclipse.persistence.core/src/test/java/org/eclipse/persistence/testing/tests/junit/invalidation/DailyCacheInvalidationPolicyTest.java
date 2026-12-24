@@ -15,13 +15,18 @@ package org.eclipse.persistence.testing.tests.junit.invalidation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Calendar;
+import java.util.TimeZone;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -124,6 +129,90 @@ public class DailyCacheInvalidationPolicyTest {
         Calendar exported = original.getExpiryTime();
         exported.add(Calendar.DAY_OF_YEAR, 1);
         assertFields(original, 9, 10, 11, 12);
+    }
+
+    @Test
+    public void expiryTimeOfDayRoundTrip() {
+        LocalTime time = LocalTime.of(1, 2, 3, 4_000_000);
+        DailyCacheInvalidationPolicy policy = new DailyCacheInvalidationPolicy();
+        policy.setExpiryTimeOfDay(time);
+        assertEquals(time, policy.getExpiryTimeOfDay());
+        assertEquals(4_000_000, policy.getExpiryTimeOfDay().getNano());
+    }
+
+    @Test
+    @SuppressWarnings({"deprecation", "removal"})
+    public void calendarSetterIgnoresZoneAndDate() {
+        DailyCacheInvalidationPolicy byInts = new DailyCacheInvalidationPolicy(1, 2, 3, 4);
+        TimeZone utc = TimeZone.getTimeZone("UTC");
+        Calendar probe = utc.hasSameRules(TimeZone.getDefault())
+                ? Calendar.getInstance()
+                : Calendar.getInstance(utc);
+        probe.clear();
+        probe.set(Calendar.YEAR, 1999);
+        probe.set(Calendar.MONTH, Calendar.JANUARY);
+        probe.set(Calendar.DAY_OF_MONTH, 2);
+        probe.set(Calendar.HOUR_OF_DAY, 1);
+        probe.set(Calendar.MINUTE, 2);
+        probe.set(Calendar.SECOND, 3);
+        probe.set(Calendar.MILLISECOND, 4);
+
+        DailyCacheInvalidationPolicy fromCalendar = new DailyCacheInvalidationPolicy(8, 8, 8, 8);
+        fromCalendar.setExpiryTime(probe);
+        assertEquals(LocalTime.of(1, 2, 3, 4_000_000), fromCalendar.getExpiryTimeOfDay());
+        assertEquals(byInts.getExpiryTimeInMillis(new CacheKey(1)),
+                fromCalendar.getExpiryTimeInMillis(new CacheKey(1)));
+    }
+
+    @Test
+    public void rejectsSubMillisecond() {
+        DailyCacheInvalidationPolicy policy = new DailyCacheInvalidationPolicy(1, 2, 3, 4);
+        LocalTime before = policy.getExpiryTimeOfDay();
+        assertThrows(IllegalArgumentException.class,
+                () -> policy.setExpiryTimeOfDay(LocalTime.of(1, 2, 3, 1)));
+        assertEquals(before, policy.getExpiryTimeOfDay());
+    }
+
+    @Test
+    public void rejectsNullTimeOfDay() {
+        DailyCacheInvalidationPolicy policy = new DailyCacheInvalidationPolicy(1, 2, 3, 4);
+        LocalTime before = policy.getExpiryTimeOfDay();
+        assertThrows(NullPointerException.class, () -> policy.setExpiryTimeOfDay(null));
+        assertEquals(before, policy.getExpiryTimeOfDay());
+    }
+
+    @Test
+    public void timeOfDayDoesNotCatchUp() throws Exception {
+        DailyCacheInvalidationPolicy policy = new DailyCacheInvalidationPolicy(10, 0, 0, 0);
+        long staleNext = System.currentTimeMillis() - ONE_DAY_MILLIS;
+        Object stale = newExpiry(10, 0, 0, 0, ZoneId.systemDefault(), staleNext - ONE_DAY_MILLIS, staleNext);
+        AtomicReference<Object> published = expiryReference(policy);
+        published.set(stale);
+
+        assertEquals(LocalTime.of(10, 0), policy.getExpiryTimeOfDay());
+        assertSame(stale, published.get());
+        assertEquals(LocalTime.of(10, 0), policy.getExpiryTimeOfDay());
+        assertSame(stale, published.get());
+    }
+
+    @Test
+    public void cloneDoesNotShareTimeOfDay() {
+        LocalTime originalTime = LocalTime.of(1, 2, 3, 4_000_000);
+        DailyCacheInvalidationPolicy original = new DailyCacheInvalidationPolicy(1, 2, 3, 4);
+        DailyCacheInvalidationPolicy copy = (DailyCacheInvalidationPolicy) original.clone();
+        assertNotSame(original, copy);
+        assertEquals(originalTime, original.getExpiryTimeOfDay());
+        assertEquals(originalTime, copy.getExpiryTimeOfDay());
+
+        LocalTime copyTime = LocalTime.of(5, 6, 7, 8_000_000);
+        copy.setExpiryTimeOfDay(copyTime);
+        assertEquals(originalTime, original.getExpiryTimeOfDay());
+        assertEquals(copyTime, copy.getExpiryTimeOfDay());
+
+        LocalTime replaced = LocalTime.of(9, 10, 11, 12_000_000);
+        original.setExpiryTimeOfDay(replaced);
+        assertEquals(copyTime, copy.getExpiryTimeOfDay());
+        assertEquals(replaced, original.getExpiryTimeOfDay());
     }
 
     @Test
@@ -256,6 +345,31 @@ public class DailyCacheInvalidationPolicyTest {
             calendar.get(Calendar.SECOND),
             calendar.get(Calendar.MILLISECOND)
         };
+    }
+
+    private static Object newExpiry(int hour, int minute, int second, int millisecond, ZoneId zone,
+            long previousMillis, long nextMillis) throws Exception {
+        Class<?> expiryClass = null;
+        for (Class<?> nested : DailyCacheInvalidationPolicy.class.getDeclaredClasses()) {
+            if ("Expiry".equals(nested.getSimpleName())) {
+                expiryClass = nested;
+                break;
+            }
+        }
+        if (expiryClass == null) {
+            throw new IllegalStateException("Expiry snapshot class was not found");
+        }
+        Constructor<?> constructor = expiryClass.getDeclaredConstructor(
+                int.class, int.class, int.class, int.class, ZoneId.class, long.class, long.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(hour, minute, second, millisecond, zone, previousMillis, nextMillis);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static AtomicReference<Object> expiryReference(DailyCacheInvalidationPolicy policy) throws Exception {
+        Field field = DailyCacheInvalidationPolicy.class.getDeclaredField("expiry");
+        field.setAccessible(true);
+        return (AtomicReference<Object>) field.get(policy);
     }
 
     private static final class LocalSlot {
